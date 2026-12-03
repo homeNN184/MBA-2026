@@ -21,19 +21,24 @@ ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, WP); ax.set_ylim(HP, 0); ax.axis
 def box(x, y, w, h, fc, ec, lw=2.5, r=12):
     ax.add_patch(FancyBboxPatch((x, y), w, h, boxstyle="round,pad=0,rounding_size=%d" % r, fc=fc, ec=ec, lw=lw))
 
+PT = 2047 / (16 * 72)                                         # единиц оси на один пункт
+
 def txt(x, y, s, color, size, bold=False):
-    ax.text(x, y, s, ha="center", va="center", fontsize=size, color=color,
-            fontweight="bold" if bold else "normal", linespacing=1.2)
+    # каждая строка выводится отдельно с одинаковым шагом, блок строк центрируется по (x, y)
+    lines = s.split("\n"); dy = size * 1.3 * PT
+    for k, line in enumerate(lines):
+        ax.text(x, y + (k - (len(lines) - 1) / 2) * dy, line, ha="center", va="center_baseline",
+                fontsize=size, color=color, fontweight="bold" if bold else "normal")
 
 def arrow(x0, y0, x1, y1, c):
     ax.annotate("", xy=(x1, y1), xytext=(x0, y0), arrowprops=dict(arrowstyle="-|>", color=c, lw=2.6, mutation_scale=18))
 
 # блок сценариев
 box(22, 90, 230, 228, "white", NAVY, lw=2.8)
-txt(137, 128, "Сценарии", NAVY, 13, True)
-txt(137, 180, "Базовый", GREEN, 11, True)
+txt(137, 118, "Сценарии", NAVY, 13, True)
+txt(137, 170, "Базовый", GREEN, 11, True)
 for i, s in enumerate(("Интеграция TRL7", "Интеграция TRL6", "Интеграция TRL5")):
-    txt(137, 220 + 40 * i, s, PURPLE, 11, True)
+    txt(137, 210 + 40 * i, s, PURPLE, 11, True)
 
 steps = [("Сценарный расчет\nдисконтированных\nпотоков", "Сколько дает\nкаждый\nсценарий?", BLUE),
          ("Анализ\nчувствительности", "При каких\nусловиях\nвывод верен?", GREEN),
