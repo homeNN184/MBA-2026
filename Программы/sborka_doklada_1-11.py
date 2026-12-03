@@ -80,7 +80,7 @@ def para(text, bold=False, align=None, indent=True, size=None, left=None):
     return p
 
 para("Доклад к защите. Слайды 1–11", bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False)
-para("Итоговая редакция 04.12.2026, 00:45. Текст слайдов 1–11 утвержден автором. Слайды приветствия и благодарности в нумерацию не входят.", indent=False, size=12)
+para("Итоговая редакция 04.12.2026, 00:47. Текст слайдов 1–11 утвержден автором. Слайды приветствия и благодарности в нумерацию не входят.", indent=False, size=12)
 words = 0
 for title, note, body, items, tail in S:
     p = para(title, bold=True, indent=False, align=WD_ALIGN_PARAGRAPH.LEFT); p.paragraph_format.space_before = Pt(12)
