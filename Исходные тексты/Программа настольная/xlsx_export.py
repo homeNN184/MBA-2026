@@ -100,7 +100,7 @@ def build(state, R, path):
         ("tax", "TAX", "Ставка налога на прибыль, %", "0.0%"),
         ("amort_years", "AMORT_YEARS", "Срок амортизации инвестиционной части, лет", "0"),
         ("loss_limit", "LOSS_LIMIT", "Предел зачета убытка, % налоговой базы", "0.0%"),
-        ("loss_limit_last_n", "LOSS_N", "Предел зачета убытка действует в первые N лет расчетного периода", "0"),
+        ("loss_limit_end", "LOSS_END", "Последний календарный год ограничения зачета убытка", "0"),
         ("pilot_share", "PILOT_SHARE", "Опытная инфраструктура, % инновационной части", "0.0%"),
         ("t7_store", "T7_STORE", "Хранение и консервация, % инновационной части в год", "0.00%"),
         ("t7_remount", "T7_REMOUNT", "Демонтаж, перевозка, монтаж и верификация, % инновационной части", "0.00%"),
@@ -242,6 +242,7 @@ def build(state, R, path):
         defname(c + "_START", "Календарь", "$I$%d:$I$%d" % (d0, d0 + 7))
         defname(c + "_CONF", "Календарь", "$J$%d:$J$%d" % (d0, d0 + 7))
         defname(c + "_DUR", "Календарь", "$K$%d:$K$%d" % (d0, d0 + 7))
+        defname(c + "_DPLAN", "Календарь", "$C$%d:$C$%d" % (d0, d0 + 7))
         defname(c + "_F", "Календарь", "$F$%d" % fr)
         defname(c + "_TV", "Календарь", "$F$%d" % (fr + 1))
         defname(c + "_M", "Календарь", "$F$%d" % (fr + 2))
@@ -253,7 +254,7 @@ def build(state, R, path):
 
     # ------------------------------------------------------------ потоки
     COLS = ["Год расчета", "Календарный год", "Инновационная часть", "Опытная инфраструктура",
-            "Инвестиционная часть", "Доработки (ввод вручную)", "Дополнительные статьи TRL7",
+            "Инвестиционная часть", "Доработки (ввод вручную)", "Дополнительные статьи интеграции",
             "Капитальные затраты", "Выручка", "Операционные расходы", "Обслуживание и ремонт",
             "Амортизация", "Признание расходов на разработку", "EBITDA", "Налоговая база до переноса",
             "Предел переноса убытка", "Убыток на начало года", "Прирост убытка", "Использование убытка",
@@ -290,12 +291,18 @@ def build(state, R, path):
             # инвестиционная часть
             put(wf, "E%d" % rr, "=B_INV*%s/(%s_TV-%s_F)" % (ov(c + "_F", c + "_TV", A), c, c), F_N, "0.000")
             put(wf, "F%d" % rr, 0, F_N, "0.000", FILL_IN)
-            if s == "TRL7":
+            if s != "BASE":
+                # дополнительные статьи сценариев интеграции, как в расчетном ядре:
+                # простой оборудования до монтажа (хранение, демонтаж и повторный монтаж),
+                # ожидание разработчика на переходах, подтверждение которых привязано к стадии строительства,
+                # продление гарантии в год ввода
                 a7 = "INDEX(%s_CONF,6)" % c
-                b7 = "INDEX(%s_ST_5,1)" % c if False else "Календарь!%s" % CAL[s]["st5"]
-                put(wf, "G%d" % rr, "=T7_STORE*B_INN*%s+IF(%s=CEILING(ROUND(%s,9),1),T7_REMOUNT*B_INN,0)"
+                b7 = "Календарь!%s" % CAL[s]["st5"]
+                lag = "((%s_DUR-%s_DPLAN)+ABS(%s_DUR-%s_DPLAN))/2" % (c, c, c, c)
+                put(wf, "G%d" % rr, "=T7_STORE*B_INN*%s+IF(AND(%s-%s>0.000000001,%s=CEILING(ROUND(%s,9),1)),T7_REMOUNT*B_INN,0)"
+                                    "+SUMPRODUCT(T7_STORE*B_INN*%s)"
                                     "+IF(%s=CEILING(ROUND(%s_TV,9),1),T7_WARR_P*T7_WARR_COST*B_INN,0)"
-                    % (ov(a7, b7, A), A, b7, A, c), F_N, "0.000")
+                    % (ov(a7, b7, A), b7, a7, A, b7, ov("(%s_CONF-%s)" % (c, lag), c + "_CONF", A), A, c), F_N, "0.000")
             else:
                 put(wf, "G%d" % rr, 0, F_N, "0.000")
             put(wf, "H%d" % rr, "=C%d+D%d+E%d+F%d+G%d" % (rr, rr, rr, rr, rr), F_B, "0.000")
@@ -311,12 +318,18 @@ def build(state, R, path):
             put(wf, "J%d" % rr, cal("IF(OR(@<1,@>OP_YEARS),0,OPEX)"), F_N, "0.000")
             put(wf, "K%d" % rr, cal("IF(OR(@<1,@>OP_YEARS),0,TO_+IF(COUNTIF(TR_YEARS,@)>0,TR_,0)"
                                     "+IF(COUNTIF(KR_YEARS,@)>0,KR_,0))"), F_N, "0.000")
-            put(wf, "L%d" % rr, cal("IF(OR(@<1,@>OP_YEARS,@>AMORT_YEARS),0,B_INV/AMORT_YEARS)"), F_N, "0.000")
-            put(wf, "M%d" % rr, "=SUMPRODUCT((CEILING(ROUND(%s_CONF,9),1)=%s)*(W_TAX/100*B_INN))" % (c, A),
+            # первоначальная стоимость объекта: инвестиционная часть, капитализированные затраты
+            # переходов после вовлечения разработки, дополнительные статьи и доработки
+            am_base = "(B_INV+B_INN*SUMPRODUCT((W_TAX/100)*({1;2;3;4;5;6;7;8}>%d))+SUM($F$2:$F$%d)+SUM($G$2:$G$%d))" \
+                % (M.N_EXP[s], N + 1, N + 1)
+            put(wf, "L%d" % rr, cal("IF(OR(@<1,@>OP_YEARS,@>AMORT_YEARS),0,%s/AMORT_YEARS)" % am_base), F_N, "0.000")
+            # расходами признаются затраты переходов, завершенных до вовлечения разработки, и опытная инфраструктура
+            put(wf, "M%d" % rr, "=SUMPRODUCT((CEILING(ROUND(%s_CONF,9),1)=%s)*(W_TAX/100*B_INN)*({1;2;3;4;5;6;7;8}<=%d))+D%d"
+                % (c, A, M.N_EXP[s], rr),
                 F_N, "0.000")
             put(wf, "N%d" % rr, "=I%d-J%d-K%d" % (rr, rr, rr), F_B, "0.000")
             put(wf, "O%d" % rr, "=N%d-L%d-M%d" % (rr, rr, rr), F_N, "0.000")
-            put(wf, "P%d" % rr, "=IF(%s<=LOSS_N,LOSS_LIMIT,1)" % A, F_N, "0.00")
+            put(wf, "P%d" % rr, "=IF(B%d<=LOSS_END,LOSS_LIMIT,1)" % rr, F_N, "0.00")
             put(wf, "Q%d" % rr, 0 if i == 0 else "=T%d" % (rr - 1), F_N, "0.000")
             put(wf, "R%d" % rr, "=IF(O%d<0,-O%d,0)" % (rr, rr), F_N, "0.000")
             put(wf, "S%d" % rr, "=IF(O%d<0,0,MIN(Q%d,P%d*O%d))" % (rr, rr, rr, rr), F_N, "0.000")
